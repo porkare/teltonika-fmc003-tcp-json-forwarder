@@ -99,7 +99,3 @@ systemd/fmc003-forwarder.service
 ```
 
 Copy the project to `/opt/teltonika-fmc003-tcp-json-forwarder/`, adjust the environment placeholders, then enable the service.
-
-## License
-
-MIT
