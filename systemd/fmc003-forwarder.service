@@ -1,0 +1,21 @@
+[Unit]
+Description=Teltonika FMC003 TCP Codec JSON Forwarder
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=LISTEN_HOST=0.0.0.0
+Environment=LISTEN_PORT=10560
+Environment=TARGET_HOST=YOUR_THINGSBOARD_HOST
+Environment=TARGET_PORT=10560
+Environment=LOG_LEVEL=INFO
+WorkingDirectory=/opt/teltonika-fmc003-tcp-json-forwarder
+ExecStart=/usr/bin/python3 /opt/teltonika-fmc003-tcp-json-forwarder/src/fmc003_forwarder.py
+Restart=on-failure
+RestartSec=5
+User=nobody
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
