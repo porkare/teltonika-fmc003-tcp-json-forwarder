@@ -1,0 +1,15 @@
+services:
+  fmc003-forwarder:
+    image: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:latest
+    container_name: teltonika-fmc003-forwarder
+    env_file:
+      - .env
+    ports:
+      - "10560:10560/tcp"
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

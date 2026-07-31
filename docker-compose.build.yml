@@ -1,0 +1,17 @@
+services:
+  fmc003-forwarder:
+    build:
+      context: .
+    image: teltonika-fmc003-tcp-json-forwarder:aws-candidate
+    container_name: teltonika-fmc003-forwarder-candidate
+    env_file:
+      - .env
+    ports:
+      - "20560:10560/tcp"
+    restart: unless-stopped
+    init: true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
