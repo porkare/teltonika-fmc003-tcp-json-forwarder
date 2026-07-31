@@ -79,6 +79,29 @@ def decode_imei_frame(data: bytes) -> tuple[str, bytearray]:
     return imei, bytearray(data[2 + imei_len :])
 
 
+def read_imei_frame(sock: socket.socket, initial: bytes) -> tuple[str, bytearray]:
+    buffer = bytearray(initial)
+
+    while len(buffer) < 2:
+        chunk = sock.recv(2 - len(buffer))
+        if not chunk:
+            raise ConnectionError("connection closed while reading IMEI length")
+        buffer.extend(chunk)
+
+    imei_len = int.from_bytes(buffer[:2], "big")
+    if imei_len < MIN_IMEI_LENGTH or imei_len > MAX_IMEI_LENGTH:
+        raise ValueError(f"invalid IMEI length {imei_len}")
+
+    required = 2 + imei_len
+    while len(buffer) < required:
+        chunk = sock.recv(required - len(buffer))
+        if not chunk:
+            raise ConnectionError("connection closed while reading IMEI")
+        buffer.extend(chunk)
+
+    return decode_imei_frame(bytes(buffer))
+
+
 def extract_json_objects(buffer: bytearray) -> tuple[list[bytes], bytearray]:
     """Extract complete JSON objects and leave any partial object buffered.
 
@@ -140,6 +163,16 @@ def encode_payload(payload: dict[str, Any]) -> bytes:
     return (json.dumps(payload, separators=(",", ":"), ensure_ascii=False) + "\n").encode("utf-8")
 
 
+def extract_record_ts(payload: dict[str, Any]) -> Any:
+    state = payload.get("state")
+    if not isinstance(state, dict):
+        return None
+    reported = state.get("reported")
+    if not isinstance(reported, dict):
+        return None
+    return reported.get("ts")
+
+
 def forward_payload(payload: dict[str, Any]) -> tuple[int, int, int]:
     if not TARGET_HOST:
         raise RuntimeError("TARGET_HOST environment variable is required")
@@ -171,8 +204,8 @@ class FMC003RequestHandler(socketserver.BaseRequestHandler):
                 return
 
             try:
-                imei, buffer = decode_imei_frame(first)
-            except ValueError as exc:
+                imei, buffer = read_imei_frame(self.request, first)
+            except (ConnectionError, ValueError) as exc:
                 self.log(logging.WARNING, "invalid IMEI frame", error=repr(exc), first_len=len(first))
                 return
 
@@ -229,7 +262,7 @@ class FMC003RequestHandler(socketserver.BaseRequestHandler):
 
         try:
             sent_bytes, response_bytes, elapsed_ms = forward_payload(payload)
-            record_ts = payload.get("state", {}).get("reported", {}).get("ts")
+            record_ts = extract_record_ts(payload)
             self.log(
                 logging.INFO,
                 "forwarded json",

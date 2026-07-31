@@ -32,6 +32,20 @@ class ForwarderUnitTests(unittest.TestCase):
         self.assertEqual(imei, FAKE_IMEI)
         self.assertEqual(remaining, bytearray(b'{"state":{}}'))
 
+    def test_read_imei_frame_handles_fragmented_frame(self) -> None:
+        server_sock, client_sock = socket.socketpair()
+        try:
+            client_sock.sendall(imei_frame()[:1])
+            client_sock.sendall(imei_frame()[1:7])
+            client_sock.sendall(imei_frame()[7:] + b'{"state":{}}')
+            imei, remaining = forwarder.read_imei_frame(server_sock, server_sock.recv(1))
+        finally:
+            server_sock.close()
+            client_sock.close()
+
+        self.assertEqual(imei, FAKE_IMEI)
+        self.assertEqual(remaining, bytearray())
+
     def test_decode_imei_frame_rejects_malformed_length(self) -> None:
         with self.assertRaises(ValueError):
             forwarder.decode_imei_frame(b"\x00\x09" + b"123456789")
@@ -82,6 +96,22 @@ class ForwarderUnitTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 forwarder.validate_configuration()
 
+    def test_record_ts_extraction_is_defensive(self) -> None:
+        self.assertIsNone(forwarder.extract_record_ts({"state": None}))
+        self.assertIsNone(forwarder.extract_record_ts({"state": {"reported": None}}))
+        self.assertEqual(forwarder.extract_record_ts({"state": {"reported": {"ts": 1710000000000}}}), 1710000000000)
+
+    def test_process_json_acks_after_forward_when_state_is_not_object(self) -> None:
+        class HandlerStub:
+            client_address = ("127.0.0.1", 12345)
+            log = forwarder.FMC003RequestHandler.log
+
+        handler = HandlerStub()
+        with mock.patch.object(forwarder, "forward_payload", return_value=(17, 0, 1)):
+            result = forwarder.FMC003RequestHandler.process_json(handler, b'{"state":null}', FAKE_IMEI)
+
+        self.assertTrue(result)
+
     def test_handler_processes_multiple_records_on_one_connection(self) -> None:
         forwarded: list[dict[str, object]] = []
 
@@ -110,6 +140,35 @@ class ForwarderUnitTests(unittest.TestCase):
 
         self.assertEqual([item["state"]["reported"]["sp"] for item in forwarded], [1, 2])
         self.assertEqual([item["imei"] for item in forwarded], [FAKE_IMEI, FAKE_IMEI])
+
+    def test_handler_processes_fragmented_imei_handshake(self) -> None:
+        forwarded: list[dict[str, object]] = []
+
+        def fake_forward(payload: dict[str, object]) -> tuple[int, int, int]:
+            forwarded.append(payload)
+            return len(forwarder.encode_payload(payload)), 0, 1
+
+        server = forwarder.ThreadedTCPServer(("127.0.0.1", 0), forwarder.FMC003RequestHandler)
+        thread = threading.Thread(target=server.handle_request, daemon=True)
+        thread.start()
+        payload = json.dumps({"state": {"reported": {"sp": 3}}}, separators=(",", ":")).encode()
+        frame = imei_frame()
+
+        try:
+            with mock.patch.object(forwarder, "forward_payload", side_effect=fake_forward):
+                with socket.create_connection(server.server_address, timeout=5) as client:
+                    client.settimeout(5)
+                    client.sendall(frame[:1])
+                    client.sendall(frame[1:5])
+                    client.sendall(frame[5:])
+                    self.assertEqual(client.recv(1), forwarder.HANDSHAKE_ACK)
+                    client.sendall(payload)
+                    self.assertEqual(client.recv(4), forwarder.ONE_RECORD_ACK)
+        finally:
+            server.server_close()
+            thread.join(timeout=5)
+
+        self.assertEqual(forwarded[0]["imei"], FAKE_IMEI)
 
 
 if __name__ == "__main__":
