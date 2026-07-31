@@ -1,13 +1,21 @@
 services:
   fmc003-forwarder:
-    image: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:latest
+    image: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
     container_name: teltonika-fmc003-forwarder
-    env_file:
-      - .env
+
+    environment:
+      LISTEN_HOST: ${LISTEN_HOST:-0.0.0.0}
+      LISTEN_PORT: ${LISTEN_PORT:-10560}
+      TARGET_HOST: ${TARGET_HOST:?TARGET_HOST is required}
+      TARGET_PORT: ${TARGET_PORT:-10560}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
     ports:
-      - "10560:10560/tcp"
+      - "${HOST_PORT:-10560}:${LISTEN_PORT:-10560}/tcp"
+
     restart: unless-stopped
     init: true
+
     logging:
       driver: json-file
       options:

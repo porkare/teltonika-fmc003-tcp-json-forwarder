@@ -8,6 +8,46 @@ Many TCP JSON receivers expect JSON immediately and reject or ignore the initial
 
 This project does not decode binary Codec8 or Codec8 Extended records. It is only for Codec JSON payloads after the Teltonika TCP IMEI handshake.
 
+## Quick Start: Portainer
+
+1. Open Portainer.
+2. Go to `Stacks`.
+3. Select `Add stack`.
+4. Give the stack a name such as `fmc003-forwarder`.
+5. Paste the contents of `docker-compose.yml` into the Web editor.
+6. Add the environment variables in Portainer:
+
+```env
+HOST_PORT=10560
+LISTEN_HOST=0.0.0.0
+LISTEN_PORT=10560
+TARGET_HOST=<receiver-address>
+TARGET_PORT=10560
+LOG_LEVEL=INFO
+```
+
+7. Replace `<receiver-address>` with the hostname or IP of the downstream TCP JSON receiver.
+8. Deploy the Stack.
+9. Check the container logs.
+10. Point the FMC003 device to the Docker host address and `HOST_PORT`.
+
+Data flow:
+
+```text
+FMC003
+  -> Docker server:HOST_PORT
+  -> container:LISTEN_PORT
+  -> TARGET_HOST:TARGET_PORT
+```
+
+`HOST_PORT` is the port exposed on the Docker server. The FMC003 connects to this port.
+
+`LISTEN_PORT` is the port on which the Python process listens inside the container.
+
+`TARGET_HOST` is the hostname or IP address of the downstream TCP JSON receiver.
+
+`TARGET_PORT` is the port of the downstream TCP JSON receiver.
+
 ## 2. Source-of-Truth and Migration History
 
 The implementation in `src/fmc003_forwarder.py` was aligned with a verified AWS Python service that was already receiving live FMC003 traffic and forwarding it successfully. The public version keeps the production protocol behavior while removing deployment-specific values.
@@ -69,13 +109,14 @@ After the IMEI ACK, the forwarder:
 
 | Variable | Default | Required | Description |
 | --- | --- | --- | --- |
+| `HOST_PORT` | `10560` | No | TCP port exposed on the Docker host |
 | `LISTEN_HOST` | `0.0.0.0` | No | Address the forwarder listens on |
-| `LISTEN_PORT` | `10560` | No | TCP port the FMC003 connects to |
+| `LISTEN_PORT` | `10560` | No | TCP port inside the container |
 | `TARGET_HOST` | none | Yes | Target TCP JSON endpoint |
 | `TARGET_PORT` | `10560` | No | Target TCP port |
 | `LOG_LEVEL` | `INFO` | No | Python logging level |
 
-Create a real `.env` file from `.env.example` on the deployment host. Do not commit it.
+Create a real `.env` file from `.env.example` on the deployment host. Docker Compose automatically reads this file for variable interpolation. Do not commit it.
 
 ## 7. Run Directly With Python
 
@@ -106,7 +147,22 @@ docker run --name teltonika-fmc003-forwarder \
 
 Use your own target endpoint in `.env`.
 
-## 10. AWS Candidate Deployment
+## 10. Safe Test Configuration
+
+Use this configuration when another production service already occupies host port `10560`:
+
+```env
+HOST_PORT=20560
+LISTEN_HOST=0.0.0.0
+LISTEN_PORT=10560
+TARGET_HOST=<test-receiver-address>
+TARGET_PORT=10560
+LOG_LEVEL=INFO
+```
+
+This exposes port `20560` on the Docker host while the application continues listening on port `10560` inside the container.
+
+Do not use host port `10560` if another production service already occupies it.
 
 Before replacing an existing systemd service, test the container on a different host port:
 
@@ -119,23 +175,41 @@ The existing production listener can remain on host port `10560` while the candi
 
 ## 11. Docker Compose Build Deployment
 
-`docker-compose.build.yml` builds the current working tree and maps host port `20560` to container port `10560` for safe validation:
+`docker-compose.build.yml` builds the current working tree. By default it maps host port `20560` to container port `10560` for safe validation:
 
 ```bash
 docker compose -f docker-compose.build.yml up -d --build
 docker compose -f docker-compose.build.yml logs -f
 ```
 
+Override the host port or target endpoint through environment variables or a private `.env` file.
+
 ## 12. GHCR Image Deployment
 
-After the image is published to GHCR:
+For standard Docker Compose deployment:
 
 ```bash
-docker pull ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:latest
-docker compose up -d
+cp .env.example .env
 ```
 
-The GitHub Actions workflow publishes `latest` only from the default branch and semantic version tags from release tags.
+Edit `.env`, then run:
+
+```bash
+docker compose config
+docker compose pull
+docker compose up -d
+docker compose logs -f
+```
+
+Use `docker compose config` to confirm the resolved host port, container port, target host, and target port before deployment.
+
+The production Compose file is pinned to:
+
+```text
+ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
+```
+
+The GitHub Actions workflow also publishes `latest`, but `latest` is not the primary production recommendation.
 
 ## 13. Portainer Stack Deployment
 
@@ -144,11 +218,15 @@ Create a Portainer stack using `docker-compose.yml`, then configure environment 
 ```yaml
 services:
   fmc003-forwarder:
-    image: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:latest
-    env_file:
-      - .env
+    image: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
+    environment:
+      LISTEN_HOST: ${LISTEN_HOST:-0.0.0.0}
+      LISTEN_PORT: ${LISTEN_PORT:-10560}
+      TARGET_HOST: ${TARGET_HOST:?TARGET_HOST is required}
+      TARGET_PORT: ${TARGET_PORT:-10560}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     ports:
-      - "10560:10560/tcp"
+      - "${HOST_PORT:-10560}:${LISTEN_PORT:-10560}/tcp"
     restart: unless-stopped
     init: true
 ```
@@ -160,10 +238,13 @@ If the GHCR package is private, configure Portainer with a GitHub token that has
 ```bash
 docker compose pull
 docker compose up -d
-docker image prune
 ```
 
-For production, prefer a versioned tag instead of only `latest`.
+The production Compose file is pinned to a versioned image. To rollback, keep or restore:
+
+```text
+ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
+```
 
 ## 15. Version Pinning
 
