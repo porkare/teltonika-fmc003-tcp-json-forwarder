@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Teltonika FMC003 TCP Codec JSON ACK forwarder.
 
-This implementation is based on a verified AWS deployment. It accepts the
-Teltonika IMEI TCP handshake, acknowledges it, extracts one or more Codec JSON
-objects from the session, and forwards only clean JSON to a target TCP endpoint.
+It accepts the Teltonika IMEI TCP handshake, acknowledges it, extracts one or
+more Codec JSON objects from the session, and forwards only clean JSON to a
+target TCP endpoint.
 """
 
 from __future__ import annotations

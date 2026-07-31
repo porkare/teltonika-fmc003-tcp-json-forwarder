@@ -1,6 +1,8 @@
-# Teltonika FMC003 TCP JSON Forwarder
+# Dockerize FMC003 TCP JSON Forwarder
 
 ## 1. Project Purpose
+
+A Docker-ready TCP JSON forwarder for Teltonika FMC003 devices, including IMEI handshake handling, JSON forwarding, record acknowledgements, environment-based configuration, Docker Compose deployment, and GHCR publishing.
 
 Teltonika FMC003 devices can be configured for TCP with Codec JSON. In that mode the first bytes on the TCP connection are not JSON. The device first sends a Teltonika IMEI handshake frame, waits for an acknowledgement, and only then sends JSON telemetry.
 
@@ -10,16 +12,16 @@ This project does not decode binary Codec8 or Codec8 Extended records. It is onl
 
 ## 2. Source-of-Truth and Migration History
 
-The implementation in `src/fmc003_forwarder.py` was aligned with a verified AWS Python service that was already receiving live FMC003 traffic and forwarding it successfully. The public version keeps the production protocol behavior while removing deployment-specific values.
+The implementation in `src/fmc003_forwarder.py` was aligned with a production-tested Python service that was already receiving live FMC003 traffic and forwarding it successfully. The public version keeps the proven protocol behavior while removing deployment-specific values.
 
-Important public changes from the inspected AWS service:
+Important public changes from the inspected production service:
 
 - Runtime configuration is provided through environment variables.
 - No target host, public IP, customer name, token, or real device identifier is hard-coded.
 - IMEIs are masked in logs.
 - Logs go to stdout/stderr for Docker and container platforms.
 
-The old AWS systemd service should remain available until container traffic has been verified.
+The existing systemd service should remain available until container traffic has been verified.
 
 ## 3. Architecture
 
@@ -106,13 +108,13 @@ docker run --name teltonika-fmc003-forwarder \
 
 Use your own target endpoint in `.env`.
 
-## 10. AWS Candidate Deployment
+## 10. Candidate Deployment
 
 Before replacing an existing systemd service, test the container on a different host port:
 
 ```bash
-docker build -t teltonika-fmc003-tcp-json-forwarder:aws-candidate .
-docker run --rm --env-file .env -p 20560:10560/tcp teltonika-fmc003-tcp-json-forwarder:aws-candidate
+docker build -t teltonika-fmc003-tcp-json-forwarder:candidate .
+docker run --rm --env-file .env -p 20560:10560/tcp teltonika-fmc003-tcp-json-forwarder:candidate
 ```
 
 The existing production listener can remain on host port `10560` while the candidate listens on host port `20560`.
@@ -218,7 +220,7 @@ Common failures:
 - The Docker socket is not mounted.
 - Host networking and privileged mode are not used.
 
-## 19. Migration From the Old AWS Service
+## 19. Migration From an Existing Service
 
 Recommended controlled migration:
 

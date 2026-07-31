@@ -1,10 +1,10 @@
-# AWS Source Comparison
+# Production Source Comparison
 
-This comparison was made before containerization. The running AWS service was treated as the authoritative implementation.
+This comparison was made before Docker packaging. The running production service was treated as the authoritative implementation.
 
-## Files Existing on AWS
+## Files Existing in Production
 
-| AWS file | Repository result |
+| Production file | Repository result |
 | --- | --- |
 | Forwarder Python entry point | Merged into `src/fmc003_forwarder.py` |
 | systemd unit | Existing generic template preserved in `systemd/fmc003-forwarder.service` |
@@ -23,7 +23,7 @@ This comparison was made before containerization. The running AWS service was tr
 
 ## Important Behavioral Differences
 
-| Area | AWS behavior | Repository behavior |
+| Area | Production behavior | Repository behavior |
 | --- | --- | --- |
 | IMEI frame | Reads first packet and preserves bytes after IMEI | Same |
 | IMEI ACK | Sends `0x01` | Same |
@@ -35,4 +35,4 @@ This comparison was made before containerization. The running AWS service was tr
 
 ## Selected Implementation
 
-The final source keeps the verified AWS protocol flow and makes deployment configuration generic and public-safe. Hardcoded deployment values and full IMEI logging were intentionally not preserved because they are not safe for a public reusable repository.
+The final source keeps the production-tested protocol flow and makes deployment configuration generic and public-safe. Hardcoded deployment values and full IMEI logging were intentionally not preserved because they are not safe for a public reusable repository.

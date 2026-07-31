@@ -2,7 +2,7 @@ services:
   fmc003-forwarder:
     build:
       context: .
-    image: teltonika-fmc003-tcp-json-forwarder:aws-candidate
+    image: teltonika-fmc003-tcp-json-forwarder:candidate
     container_name: teltonika-fmc003-forwarder-candidate
     env_file:
       - .env
