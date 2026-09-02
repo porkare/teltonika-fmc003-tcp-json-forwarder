@@ -81,10 +81,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Keep package public
+      - name: Verify published images
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: >-
-          gh api --method PATCH
-          "/orgs/${{ github.repository_owner }}/packages/container/teltonika-fmc003-tcp-json-forwarder"
-          -f visibility=public
+          PUBLISHED_TAGS: ${{ steps.meta.outputs.tags }}
+        shell: bash
+        run: |
+          while IFS= read -r image; do
+            docker buildx imagetools inspect "$image" >/dev/null
+          done <<< "$PUBLISHED_TAGS"
