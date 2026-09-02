@@ -7,13 +7,22 @@ on:
     tags:
       - "v*.*.*"
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: Optional full release tag, for example 1.0.0
+        required: false
+        type: string
+      release_minor:
+        description: Optional minor release tag, for example 1.0
+        required: false
+        type: string
 
 permissions:
   contents: read
   packages: write
 
 env:
-  IMAGE_NAME: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder
+  IMAGE_NAME: ghcr.io/alpha-omega-technology/teltonika-fmc003-tcp-json-forwarder
 
 jobs:
   test:
@@ -57,6 +66,8 @@ jobs:
             type=ref,event=branch
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=${{ inputs.release_version }},enable=${{ inputs.release_version != '' }}
+            type=raw,value=${{ inputs.release_minor }},enable=${{ inputs.release_minor != '' }}
             type=sha
 
       - name: Build and publish
