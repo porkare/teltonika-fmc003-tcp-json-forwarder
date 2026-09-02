@@ -89,3 +89,8 @@ jobs:
           while IFS= read -r image; do
             docker buildx imagetools inspect "$image" >/dev/null
           done <<< "$PUBLISHED_TAGS"
+          primary_image="${PUBLISHED_TAGS%%$'\n'*}"
+          docker pull "$primary_image" >/dev/null
+          test "$(docker image inspect --format '{{.Config.User}}' "$primary_image")" = "forwarder"
+          docker run --rm --entrypoint python "$primary_image" -c \
+            "compile(open('/app/src/fmc003_forwarder.py').read(), '/app/src/fmc003_forwarder.py', 'exec')"
