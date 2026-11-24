@@ -34,10 +34,19 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: "3.13"
 
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
+
+      - name: Validate Compose files
+        env:
+          TARGET_HOST: example.invalid
+          HOST_PORT: "20560"
+          LISTEN_PORT: "11560"
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.build.yml config --quiet
 
   publish:
     runs-on: ubuntu-latest
@@ -94,3 +103,15 @@ jobs:
           test "$(docker image inspect --format '{{.Config.User}}' "$primary_image")" = "forwarder"
           docker run --rm --entrypoint python "$primary_image" -c \
             "compile(open('/app/src/fmc003_forwarder.py').read(), '/app/src/fmc003_forwarder.py', 'exec')"
+          container=$(docker run --detach --network none -e LISTEN_PORT=11560 \
+            -e TARGET_HOST=example.invalid "$primary_image")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          for attempt in {1..10}; do
+            if docker logs "$container" 2>&1 | grep -Fq 'starting listener listen=0.0.0.0:11560'; then
+              test "$(docker inspect --format '{{.State.Running}}' "$container")" = true
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$container"
+          exit 1

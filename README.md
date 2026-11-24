@@ -8,6 +8,21 @@ Many TCP JSON receivers expect JSON immediately and reject or ignore the initial
 
 This project does not decode binary Codec8 or Codec8 Extended records. It is only for Codec JSON payloads after the Teltonika TCP IMEI handshake.
 
+## Quick Start
+
+Clone the repository or download and extract the ZIP from GitHub. From the project directory, copy the example configuration and set `TARGET_HOST` to the hostname or IP of your TCP JSON receiver. Set `TARGET_PORT` if the receiver uses a different port.
+
+```bash
+cp .env.example .env
+# Edit .env before continuing.
+docker compose config
+docker compose pull
+docker compose up -d
+docker compose logs -f
+```
+
+On the FMC003, use the Docker host address and `HOST_PORT`. The default is TCP port `10560`. For a test deployment alongside an existing listener, choose an unused host port and a test receiver.
+
 ## 2. Source-of-Truth and Migration History
 
 The implementation in `src/fmc003_forwarder.py` was aligned with a verified AWS Python service that was already receiving live FMC003 traffic and forwarding it successfully. The public version keeps the production protocol behavior while removing deployment-specific values.
@@ -70,21 +85,22 @@ After the IMEI ACK, the forwarder:
 | Variable | Default | Required | Description |
 | --- | --- | --- | --- |
 | `LISTEN_HOST` | `0.0.0.0` | No | Address the forwarder listens on |
-| `LISTEN_PORT` | `10560` | No | TCP port the FMC003 connects to |
+| `HOST_PORT` | `10560` (prebuilt), `20560` (local build) | No | Docker host TCP port the FMC003 connects to |
+| `LISTEN_PORT` | `10560` | No | TCP port the forwarder listens on inside the container |
 | `TARGET_HOST` | none | Yes | Target TCP JSON endpoint |
 | `TARGET_PORT` | `10560` | No | Target TCP port |
 | `LOG_LEVEL` | `INFO` | No | Python logging level |
+| `FORWARDER_IMAGE` | public `1.0.0` image | No | Override the image used by the prebuilt Compose deployment |
 
 Create a real `.env` file from `.env.example` on the deployment host. Do not commit it.
 
 ## 7. Run Directly With Python
 
 ```bash
-cp .env.example .env
-python3 src/fmc003_forwarder.py
+TARGET_HOST=receiver.example TARGET_PORT=10560 python3 src/fmc003_forwarder.py
 ```
 
-The process exits immediately if `TARGET_HOST` is missing.
+Replace `receiver.example` with your receiver. Python reads process environment variables and does not load `.env` itself. On PowerShell, set `$env:TARGET_HOST` and `$env:TARGET_PORT` before running `python src/fmc003_forwarder.py`.
 
 ## 8. Build Locally With Docker
 
@@ -101,10 +117,10 @@ docker run --name teltonika-fmc003-forwarder \
   --env-file .env \
   -p 10560:10560/tcp \
   --restart unless-stopped \
-  ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:v1.0.0
+  ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
 ```
 
-Use your own target endpoint in `.env`.
+Use your own target endpoint in `.env`. If you change either port, update the `-p HOST_PORT:LISTEN_PORT/tcp` mapping in this direct Docker command, or use Compose to resolve it automatically.
 
 ## 10. AWS Candidate Deployment
 
@@ -128,32 +144,15 @@ docker compose -f docker-compose.build.yml logs -f
 
 ## 12. GHCR Image Deployment
 
-After the image is published to GHCR:
+The default Compose image is the public release `ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0`. Its forwarder source matches this checkout.
 
-```bash
-docker pull ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:latest
-docker compose up -d
-```
-
-The GitHub Actions workflow publishes `latest` only from the default branch and semantic version tags from release tags.
+GitHub Actions publishes current builds to `ghcr.io/alpha-omega-technology/teltonika-fmc003-tcp-json-forwarder`. To use that registry image, authenticate to GHCR with an account that has package access and set `FORWARDER_IMAGE` to the desired organization image and tag. To build the current checkout without pulling the organization package, use `docker-compose.build.yml`.
 
 ## 13. Portainer Stack Deployment
 
-Create a Portainer stack using `docker-compose.yml`, then configure environment variables in Portainer or upload a private `.env` file:
+In **Stacks > Add stack**, paste the full `docker-compose.yml` into the Web editor. Set `TARGET_HOST` in the stack environment variables. Override `HOST_PORT`, `LISTEN_PORT`, or `TARGET_PORT` as needed. Deploy the stack, check its logs, and point the tracker at the Docker host and `HOST_PORT`.
 
-```yaml
-services:
-  fmc003-forwarder:
-    image: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:latest
-    env_file:
-      - .env
-    ports:
-      - "10560:10560/tcp"
-    restart: unless-stopped
-    init: true
-```
-
-If the GHCR package is private, configure Portainer with a GitHub token that has only the minimum `read:packages` permission.
+For an image that requires GHCR authentication, configure the registry in Portainer with credentials that have package read access.
 
 ## 14. Updating the Container
 
@@ -167,10 +166,10 @@ For production, prefer a versioned tag instead of only `latest`.
 
 ## 15. Version Pinning
 
-Pin a known-good image tag:
+Pin a known-good image tag in `.env`:
 
-```yaml
-image: ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:v1.0.0
+```dotenv
+FORWARDER_IMAGE=ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
 ```
 
 This makes rollbacks deterministic.
