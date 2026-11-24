@@ -20,11 +20,11 @@ The forwarder handles the Teltonika handshake, then sends only clean JSON to Thi
 
 ## ThingsBoard Setup
 
-1. Create a TCP Integration.
-2. Use a JSON handler.
-3. Configure an uplink converter for the FMC003 JSON structure.
-4. Point the forwarder target to the ThingsBoard TCP Integration host and port.
-5. Point the FMC003 device to the forwarder host and port.
+1. Create or select a TCP Integration with a JSON handler.
+2. Configure its uplink converter for the codec JSON record below. Use the top-level `imei` for device identification as appropriate for your deployment. Measurements are under `state.reported`, and `ts` is the record timestamp in milliseconds.
+3. Make the integration's TCP ingestion port reachable from the forwarder. If your handler requires a frame delimiter, configure it for newline (LF).
+4. In the forwarder's `.env`, set `TARGET_HOST` to the integration listener's DNS name or IP and `TARGET_PORT` to its TCP ingestion port. Use the TCP listener, rather than the ThingsBoard web URL or HTTPS port.
+5. Start the forwarder using the [deployment instructions](../README.md). Test with an isolated receiver or a synthetic test device and confirm that ThingsBoard stores the expected telemetry.
 
 ## FMC003 Setup
 
@@ -33,9 +33,9 @@ Configure the device to send:
 ```text
 Protocol: TCP
 Data Protocol: Codec JSON
-Server: forwarder host
-Port: forwarder port
-TLS: disabled unless your forwarder explicitly supports TLS
+Server: DNS name or IP address of the forwarder host
+Port: HOST_PORT with Docker Compose, or LISTEN_PORT for direct Python/systemd
+TLS: None (the forwarder uses plain TCP)
 ```
 
 ## Converter Input
@@ -56,4 +56,4 @@ The converter receives JSON similar to:
 }
 ```
 
-The `imei` field is added by the forwarder if the device payload does not include it.
+The forwarder adds `imei` if the payload omits it and appends a newline when sending each object. The integration receives JSON without the binary IMEI handshake or the ACK bytes. Check integration events and device telemetry separately from the forwarder logs.

@@ -8,7 +8,7 @@ These notes describe observed FMC003 behavior when configured for TCP + Codec JS
 2. The FMC003 sends an IMEI frame.
 3. The server replies with `0x01`.
 4. The FMC003 sends JSON telemetry.
-5. The server may reply with a 4-byte accepted-record count.
+5. The forwarder replies with a 4-byte accepted-record count for each JSON object it successfully sends downstream.
 
 ## IMEI Frame
 
@@ -50,7 +50,7 @@ After a valid JSON object is forwarded, this example sends:
 00 00 00 01
 ```
 
-That is a 4-byte big-endian count of accepted records.
+That is a 4-byte big-endian count of one accepted record. It confirms that the downstream TCP send completed. The forwarder does not wait for confirmation that the receiver parsed or stored the record.
 
 ## Important
 

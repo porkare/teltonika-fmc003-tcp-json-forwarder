@@ -1,6 +1,6 @@
 # AWS Source Comparison
 
-This comparison was made before containerization. The running AWS service was treated as the authoritative implementation.
+This is a historical comparison from before containerization. For current setup instructions, see the [README](../README.md).
 
 ## Files Existing on AWS
 
@@ -25,7 +25,7 @@ This comparison was made before containerization. The running AWS service was tr
 
 | Area | AWS behavior | Repository behavior |
 | --- | --- | --- |
-| IMEI frame | Reads first packet and preserves bytes after IMEI | Same |
+| IMEI frame | Reads first packet and preserves bytes after IMEI | Reads across TCP fragments when needed and preserves bytes after the IMEI |
 | IMEI ACK | Sends `0x01` | Same |
 | JSON parsing | Handles concatenated JSON using brace-depth parsing | Same |
 | Record ACK | Sends `00 00 00 01` after successful forwarding | Same |

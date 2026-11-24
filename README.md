@@ -1,246 +1,121 @@
 # Teltonika FMC003 TCP JSON Forwarder
 
-## 1. Project Purpose
+The forwarder accepts the FMC003's TCP IMEI handshake and relays Codec JSON records to a TCP JSON receiver such as ThingsBoard. It sends the IMEI acknowledgment before reading telemetry, adds an `imei` field if missing, and forwards each object as a newline-terminated JSON record. It supports fragmented TCP data and concatenated JSON objects. For frame and acknowledgment details, see [Protocol Notes](docs/protocol-notes.md).
 
-Teltonika FMC003 devices can be configured for TCP with Codec JSON. In that mode the first bytes on the TCP connection are not JSON. The device first sends a Teltonika IMEI handshake frame, waits for an acknowledgement, and only then sends JSON telemetry.
+The forwarder uses plain TCP and supports Codec JSON. Binary Codec 8/8 Extended and TLS are outside its scope.
 
-Many TCP JSON receivers expect JSON immediately and reject or ignore the initial IMEI frame. This forwarder accepts the device handshake, replies correctly, receives Codec JSON, and forwards clean JSON to another TCP endpoint such as a ThingsBoard TCP Integration.
+## Get the Project
 
-This project does not decode binary Codec8 or Codec8 Extended records. It is only for Codec JSON payloads after the Teltonika TCP IMEI handshake.
-
-## Quick Start
-
-Clone the repository or download and extract the ZIP from GitHub. From the project directory, copy the example configuration and set `TARGET_HOST` to the hostname or IP of your TCP JSON receiver. Set `TARGET_PORT` if the receiver uses a different port.
+Clone the repository or [download and extract the ZIP](https://github.com/Alpha-Omega-Technology/teltonika-fmc003-tcp-json-forwarder/archive/refs/heads/main.zip).
 
 ```bash
+git clone https://github.com/Alpha-Omega-Technology/teltonika-fmc003-tcp-json-forwarder.git
+cd teltonika-fmc003-tcp-json-forwarder
 cp .env.example .env
-# Edit .env before continuing.
+```
+
+On PowerShell, use `Copy-Item .env.example .env`. Run the remaining commands from the project directory. Edit `.env` and replace `replace-with-target-host` with the receiver's DNS name or IP address, without a scheme or URL path. Set `TARGET_PORT` to the receiver's TCP ingestion port. Use simple, unquoted `KEY=value` lines and keep `.env` private.
+
+## Configure the Ports
+
+```text
+FMC003 -> forwarder host:HOST_PORT -> container:LISTEN_PORT -> TARGET_HOST:TARGET_PORT
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TARGET_HOST` | Required | DNS name or IP of the downstream TCP JSON receiver, reachable from the forwarder. |
+| `TARGET_PORT` | `10560` | TCP ingestion port on that receiver. |
+| `LISTEN_HOST` | `0.0.0.0` | Local bind address. Keep this default inside Docker so published ports can reach the process. |
+| `LISTEN_PORT` | `10560` | TCP port the Python process listens on. Without Docker, the tracker connects to this port directly. |
+| `HOST_PORT` | `10560` for the prebuilt Compose file, `20560` for the build file | Published TCP port on the Docker host. |
+| `LOG_LEVEL` | `INFO` | Python logging level. |
+| `FORWARDER_IMAGE` | `ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0` | Image override for the prebuilt Compose file only. |
+
+For example, with `HOST_PORT=20560`, `LISTEN_PORT=10560`, and `TARGET_PORT=10600`, the tracker connects to the Docker host on `20560`, the process listens inside the container on `10560`, and the forwarder connects to the receiver on `10600`.
+
+## Configure the FMC003
+
+In Teltonika Configurator, set **Protocol** to **TCP**, **Data Protocol** to **Codec JSON**, and **TLS Encryption** to **None**. Set the server address to the forwarder host as reachable from the tracker. Set the port to `HOST_PORT` for Compose or `LISTEN_PORT` for a direct Python or systemd deployment. Save the settings to the device.
+
+Ensure the tracker can reach the forwarder port and that the forwarder can reach the receiver port. For ThingsBoard, use its [TCP integration endpoint](docs/thingsboard-integration.md).
+
+## Run With Docker Compose
+
+With Docker Engine and the Compose plugin installed, run these commands after editing `.env`:
+
+```bash
 docker compose config
 docker compose pull
 docker compose up -d
 docker compose logs -f
 ```
 
-On the FMC003, use the Docker host address and `HOST_PORT`. The default is TCP port `10560`. For a test deployment alongside an existing listener, choose an unused host port and a test receiver.
+Compose automatically reads `.env` for interpolation. Both Compose files pass the listener, target, and log settings explicitly to the container. They publish `HOST_PORT:LISTEN_PORT/tcp`, require a nonempty `TARGET_HOST`, use an init process and the `unless-stopped` restart policy, and rotate JSON logs. Shell environment variables can override the corresponding `.env` values. Check the rendered settings with `docker compose config` before deployment.
 
-## 2. Source-of-Truth and Migration History
+The default is the public GHCR image `ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0`. Its registry tag is `1.0.0`, without the `v` used in the Git tag. The prebuilt images target `linux/amd64`. GitHub Actions publishes current organization builds separately under `ghcr.io/alpha-omega-technology/teltonika-fmc003-tcp-json-forwarder`. For example, with package read access and an authenticated GHCR session, set:
 
-The implementation in `src/fmc003_forwarder.py` was aligned with a verified AWS Python service that was already receiving live FMC003 traffic and forwarding it successfully. The public version keeps the production protocol behavior while removing deployment-specific values.
-
-Important public changes from the inspected AWS service:
-
-- Runtime configuration is provided through environment variables.
-- No target host, public IP, customer name, token, or real device identifier is hard-coded.
-- IMEIs are masked in logs.
-- Logs go to stdout/stderr for Docker and container platforms.
-
-The old AWS systemd service should remain available until container traffic has been verified.
-
-## 3. Architecture
-
-```text
-FMC003
-  -> Docker host public IP/DNS and TCP port
-  -> containerized Python forwarder
-  -> configured target TCP JSON endpoint
-  -> ThingsBoard TCP Integration or another JSON receiver
+```dotenv
+FORWARDER_IMAGE=ghcr.io/alpha-omega-technology/teltonika-fmc003-tcp-json-forwarder:latest
 ```
 
-## 4. FMC003 IMEI Handshake
+Use a known-good version or digest for repeatable deployments. After changing the image, run `docker compose pull` and `docker compose up -d`. To roll back, restore the previous image reference and repeat those commands.
 
-Observed handshake frame:
+For Portainer, paste the full `docker-compose.yml` into **Stacks > Add stack** and supply `TARGET_HOST` and any overrides in the stack environment variables. Configure GHCR credentials in Portainer if the selected image requires them.
 
-```text
-2-byte big-endian IMEI length + ASCII IMEI
-```
+## Build Locally With Docker
 
-Fake example:
-
-```text
-00 0f 123456789012345
-```
-
-The server must reply:
-
-```text
-0x01
-```
-
-If the ACK is not sent, the FMC003 may disconnect or never send telemetry.
-
-## 5. JSON Forwarding Behavior
-
-After the IMEI ACK, the forwarder:
-
-1. Receives one or more Codec JSON objects.
-2. Supports fragmented TCP data.
-3. Supports multiple concatenated JSON objects in one session.
-4. Validates each JSON object with `json.loads`.
-5. Adds a top-level `imei` field only when missing.
-6. Forwards normalized JSON plus a newline to `TARGET_HOST:TARGET_PORT`.
-7. Sends a 4-byte accepted-record ACK (`00 00 00 01`) to the device after successful forwarding.
-
-## 6. Environment Variables
-
-| Variable | Default | Required | Description |
-| --- | --- | --- | --- |
-| `LISTEN_HOST` | `0.0.0.0` | No | Address the forwarder listens on |
-| `HOST_PORT` | `10560` (prebuilt), `20560` (local build) | No | Docker host TCP port the FMC003 connects to |
-| `LISTEN_PORT` | `10560` | No | TCP port the forwarder listens on inside the container |
-| `TARGET_HOST` | none | Yes | Target TCP JSON endpoint |
-| `TARGET_PORT` | `10560` | No | Target TCP port |
-| `LOG_LEVEL` | `INFO` | No | Python logging level |
-| `FORWARDER_IMAGE` | public `1.0.0` image | No | Override the image used by the prebuilt Compose deployment |
-
-Create a real `.env` file from `.env.example` on the deployment host. Do not commit it.
-
-## 7. Run Directly With Python
+Use the build Compose file when GHCR is unavailable or to run the exact checkout you downloaded:
 
 ```bash
-TARGET_HOST=receiver.example TARGET_PORT=10560 python3 src/fmc003_forwarder.py
-```
-
-Replace `receiver.example` with your receiver. Python reads process environment variables and does not load `.env` itself. On PowerShell, set `$env:TARGET_HOST` and `$env:TARGET_PORT` before running `python src/fmc003_forwarder.py`.
-
-## 8. Build Locally With Docker
-
-```bash
-docker build -t teltonika-fmc003-tcp-json-forwarder:local .
-```
-
-The image contains only the runtime source under `/app/src` and no `.env` file.
-
-## 9. Run Using `docker run --env-file`
-
-```bash
-docker run --name teltonika-fmc003-forwarder \
-  --env-file .env \
-  -p 10560:10560/tcp \
-  --restart unless-stopped \
-  ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
-```
-
-Use your own target endpoint in `.env`. If you change either port, update the `-p HOST_PORT:LISTEN_PORT/tcp` mapping in this direct Docker command, or use Compose to resolve it automatically.
-
-## 10. AWS Candidate Deployment
-
-Before replacing an existing systemd service, test the container on a different host port:
-
-```bash
-docker build -t teltonika-fmc003-tcp-json-forwarder:aws-candidate .
-docker run --rm --env-file .env -p 20560:10560/tcp teltonika-fmc003-tcp-json-forwarder:aws-candidate
-```
-
-The existing production listener can remain on host port `10560` while the candidate listens on host port `20560`.
-
-## 11. Docker Compose Build Deployment
-
-`docker-compose.build.yml` builds the current working tree and maps host port `20560` to container port `10560` for safe validation:
-
-```bash
+docker compose -f docker-compose.build.yml config
 docker compose -f docker-compose.build.yml up -d --build
 docker compose -f docker-compose.build.yml logs -f
 ```
 
-## 12. GHCR Image Deployment
+This builds the included Dockerfile using `python:3.13-slim` and tags the result locally as `teltonika-fmc003-tcp-json-forwarder:aws-candidate`. It does not need GHCR access. Docker needs access to the upstream Python base image unless that image is already cached. The build file defaults to host port `20560` when `HOST_PORT` is unset. Choose an unused host port for testing alongside another forwarder.
 
-The default Compose image is the public release `ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0`. Its forwarder source matches this checkout.
-
-GitHub Actions publishes current builds to `ghcr.io/alpha-omega-technology/teltonika-fmc003-tcp-json-forwarder`. To use that registry image, authenticate to GHCR with an account that has package access and set `FORWARDER_IMAGE` to the desired organization image and tag. To build the current checkout without pulling the organization package, use `docker-compose.build.yml`.
-
-## 13. Portainer Stack Deployment
-
-In **Stacks > Add stack**, paste the full `docker-compose.yml` into the Web editor. Set `TARGET_HOST` in the stack environment variables. Override `HOST_PORT`, `LISTEN_PORT`, or `TARGET_PORT` as needed. Deploy the stack, check its logs, and point the tracker at the Docker host and `HOST_PORT`.
-
-For an image that requires GHCR authentication, configure the registry in Portainer with credentials that have package read access.
-
-## 14. Updating the Container
+For Docker without Compose, build and run the same source. The command below assumes `LISTEN_PORT=10560`; adjust the second number in `-p` if the listener port differs.
 
 ```bash
-docker compose pull
-docker compose up -d
-docker image prune
+docker build -t teltonika-fmc003-tcp-json-forwarder:local .
+docker run --rm --env-file .env -p 20560:10560/tcp teltonika-fmc003-tcp-json-forwarder:local
 ```
 
-For production, prefer a versioned tag instead of only `latest`.
+Here `-p` controls the published port. Passing `HOST_PORT` in `.env` does not change `docker run` port mappings.
 
-## 15. Version Pinning
+## Run Directly With Python
 
-Pin a known-good image tag in `.env`:
+Use Python 3.13 to match the current build. The forwarder uses the Python standard library and reads process environment variables. Load `.env` before starting it.
 
-```dotenv
-FORWARDER_IMAGE=ghcr.io/porkare/teltonika-fmc003-tcp-json-forwarder:1.0.0
-```
-
-This makes rollbacks deterministic.
-
-## 16. Rollback
-
-If the container deployment fails, restore the previous systemd service:
+In a POSIX shell, source only a trusted `.env` file with shell-compatible assignments:
 
 ```bash
-sudo systemctl stop fmc003-forwarder-container
-sudo systemctl start fmc003-forwarder
-sudo systemctl status fmc003-forwarder --no-pager
+(
+  set -a
+  . ./.env
+  set +a
+  python3 src/fmc003_forwarder.py
+)
 ```
 
-If using Compose:
+In PowerShell, load the simple unquoted assignments used in the example file:
 
-```bash
-docker compose down
-sudo systemctl start fmc003-forwarder
+```powershell
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^\s*(LISTEN_HOST|LISTEN_PORT|TARGET_HOST|TARGET_PORT|LOG_LEVEL)\s*=\s*(.*)$') {
+        Set-Item -Path "Env:$($Matches[1])" -Value $Matches[2].Trim()
+    }
+}
+python src/fmc003_forwarder.py
 ```
 
-## 17. Troubleshooting
+For systemd, use the [included unit template](systemd/fmc003-forwarder.service). Set its `Environment=` entries and installation paths for your host. The template does not load `.env`.
 
-Check listener status:
+## Verify and Troubleshoot
 
-```bash
-ss -lntp
-docker ps
-docker logs teltonika-fmc003-forwarder
-```
-
-Common failures:
-
-- Missing `TARGET_HOST`: the container exits with a clear configuration error.
-- FMC003 connects but sends no JSON: verify the IMEI ACK is being returned.
-- JSON reaches the forwarder but not the target: verify `TARGET_HOST`, `TARGET_PORT`, firewalls, and target TCP Integration logs.
-- Device replays old buffered telemetry: compare record timestamps inside `state.reported.ts` with server receive time.
-
-## 18. Security
-
-- Do not commit `.env`, keys, tokens, IMEIs, public server IPs, or customer-specific domains.
-- The Docker image has no customer-specific values.
-- The real `.env` remains on the deployment server.
-- The container runs as a non-root user.
-- The Docker socket is not mounted.
-- Host networking and privileged mode are not used.
-
-## 19. Migration From the Old AWS Service
-
-Recommended controlled migration:
-
-1. Back up the current systemd service and source.
-2. Build and test the candidate container on port `20560`.
-3. Verify IMEI ACK, JSON forwarding, record ACK, and logs.
-4. Schedule a short cutover window.
-5. Stop the old systemd service.
-6. Start the container on host port `10560`.
-7. Verify live FMC003 telemetry end to end.
-8. Keep rollback commands ready until the new deployment is stable.
-
-Do not stop the current service before verification.
-
-## 20. Verification Checklist
-
-- `python -m unittest discover -s tests -v` passes.
-- Docker image builds successfully.
-- `docker run` exits clearly when `TARGET_HOST` is missing.
-- Container process runs as non-root.
-- No `.env`, keys, or logs are inside `/app`.
-- Candidate container starts on an alternate host port.
-- Test client receives `0x01` IMEI ACK.
-- Test client receives `00000001` record ACK.
-- Safe downstream receiver gets clean JSON with `imei`.
-- Production target receives clean JSON after migration.
+- Confirm the startup log lists the intended listener and target.
+- With an isolated test receiver configured, use `python examples/test_client.py --host 127.0.0.1 --port 20560` against a local build deployment. Adjust host and port to match your test setup. The client sends synthetic telemetry and expects ACKs `01` and `00000001`.
+- Confirm the receiver sees the newline-terminated JSON. A record ACK confirms the forwarder completed its TCP send. Verify storage separately at the receiver.
+- If startup reports a missing `TARGET_HOST`, check the rendered Compose configuration or confirm you exported the variable before launching Python. For connection failures, verify the tracker-facing port and the downstream endpoint independently.
+- Run the existing tests with `python -m unittest discover -s tests -v`.
